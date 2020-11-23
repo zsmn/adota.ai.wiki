@@ -213,4 +213,256 @@ module.exports = Pet;
 Nele armazenamos as informações cruciais para o cadastro dos pets no nosso sistema: o nome do animal, sua localidade, sexo, porte, idade, informações, contato e algumas fotos (muito fofinhas, por sinal).
 
 ## Rotas
+A _cerejinha_ do bolo são as rotas! Sem elas, não conseguiriamos estar aqui hoje... Basicamente, as rotas são (literalmente) rotas de consulta na sua aplicação backend. Usamos elas para poder receber as requisições do usuário, processar e devolver (ou não) uma resposta.
 
+Na nossa aplicação, definimos algumas ações que utilizam rotas e vamos descrevê-las a seguir =)
+
+### Autenticação
+As ações de autenticação envolvem mais a parte de login e cadastro do usuário. Essa aqui de longe foi a rota mais difícil de fazer, pois tivemos não só que trabalhar com a questão da descriptografia (usando a amável `bcryptjs`) para consultas no banco de dados como também utilizar uma nova biblioteca no pedaço: a `jsonwebtoken`, que permitiu que enviássemos tokens de autenticação para o usuário uma vez logado poder realizar cadastro de pets e eventos.
+
+Portanto, criamos uma pasta nomeada `controllers` para armazenar os controladores de rota da nossa aplicação. Para autenticação, criamos o `authController.js`, que inicialmente ficou com a seguinte cara:
+
+```javascript
+const express = require('express');
+const bcrypt = require('bcryptjs')
+const jwt = require('jsonwebtoken')
+const User = require('../models/user.js');
+
+const router = express.Router();
+
+module.exports = app => app.use('/auth', router);
+```
+
+Com isso, conseguimos incluir as bibliotecas necessárias para o desenvolvimento, criar o `router` para a criação de rota e também reservamos o diretório `/auth` para essas rotas de autenticação.
+
+#### Rota de registro `POST /auth/register`
+Então, para a rota de registro, temos que obter os campos necessários já definidos no schema (username, email e password). A seguir, fazemos uma checagem no banco de dados se o usuário já não foi cadastrado, retornando mensagens de `bad request` para o usuário em caso positivo.
+
+Em caso contrário, fazemos o registro no banco de dados, onde o nosso schema já fica responsável por fazer a criptografia como descrevemos anteriormente. Logo, a nossa rota ficou definida como o seguinte:
+
+```javascript
+router.post('/register', async (req, res) => {
+    const { email } = req.body;
+
+    try{
+        if(await User.findOne({ email }))
+            return res.status(400).send({ error: 'User already exists '});
+
+        const user = await User.create(req.body);
+
+        user.password = undefined;
+
+        return res.send({ user });
+    }
+    catch (err) {
+        return res.status(400).send({ error: 'Registration failed' });
+    }
+});
+```
+
+#### Rota de login `POST /auth/authenticate`
+Para fazer o login, sofremos, choramos, lutamos, mas conseguimos. A maior dificuldade aqui estava em criptografar a senha para pesquisa e também em retornar um token para o usuário, mas nada que as nossas conhecidas `bcryptjs` e `jsonwebtoken` não nos ajudassem =D
+
+Nesse caso, recebemos o `username` e `password` do usuário, onde procuramos primeiro por um usuário `username` e, em seguida, pegamos a senha digitada, criptografamos e comparamos com a criptografada que está registrada no nosso banco de dados, tudo isso se fazendo uso do método `compare` da `bcryptjs`, que foi sem dúvidas uma mão na roda.
+
+Uma vez consultado e comprovado que os dados foram digitados com sucesso, criamos um token tomando como base o `_id` (que é único para cada registro) e retornamos os dados para o usuário. Portanto, nossa rota ficou mais ou menos assim:
+
+```javascript
+router.post('/authenticate', async (req, res) => {
+    const { username, password } = req.body;
+
+    try{
+        const user = await User.findOne({ username }).select('+password');
+
+        if(!user)
+            return res.status(400).send({ error: 'User not found'});
+
+        if(!await bcrypt.compare(password, user.password))
+            return res.status(400).send({error: 'Invalid password'});
+
+        user.password = undefined;
+
+        const token = jwt.sign({ id: user.id }, process.env.SECRET_MD5, {
+            expiresIn: 86400
+        });
+
+        res.send({ user, token });
+    }
+    catch (err){
+        return res.status(400).send({ error: 'Login failed'});
+    }
+});
+```
+
+#### Rota de requisição de nome de usuário `POST /auth/requestuser`
+Como fizemos um sistema de login, para mostrar que o usuário está logado no nosso site, optamos por fazer uma nova rota de autenticação, onde o usuário envia seu token registrado e o servidor tenta descobrir não só se esse token está válido, como também tenta descobrir a qual `_id` o token está associado. Uma vez tendo acesso ao `_id`, como ele é único, conseguimos descobrir o `username` do nosso usuário e, portanto, mostrar seu nome no header do site (indicando que ele está logado no sistema).
+
+Portanto, essa rota ficou definida como a seguir:
+
+```javascript
+router.post('/requestuser', async (req, res) => {
+    //const { body } = req.body.token;
+    const reqToken = req.body.token;
+    const parts = reqToken.split(' ');
+    const [ bearer, token ] = parts;
+
+    var id = null;
+    try{
+        jwt.verify(token, process.env.SECRET_MD5, (err, decoded) => {
+            if (err)
+                return res.status(401).send({error: 'Token invalid'});
+    
+            id = decoded.id;
+        })
+
+        const user = await User.findOne({ _id: id });
+        res.send({ username: user.username });
+    }
+    catch (err){
+        return res.status(400).send({ error: 'Could not find user' });
+    }
+});
+```
+
+### Middleware
+Antes de falar das outras rotas, vale muito a pena dar uma olhada nesse middleware construído. Basicamente, sua funcionalidade é evitar que usuários com tokens invalidos no sistema realizem ações que requisitem autenticação, como o cadastro de animais e de eventos.
+
+Para isso, nos usamos de um artifício interessante das requisições com Express que é a possibilidade de fazer uma espécie de pré-processamento na requisição, da mesma forma que fizemos com o problema do `CORS - Cross Origin` que descrevemos no começo dessa página.
+
+Uma vez com isso em mente, podemos para cada requisição feita para as funcionalidades que precisem de autenticação, nos utilizar de um middleware que faz uma sequência de verificações no token digitado para garantir que ele é válido e que pode ser usado no sistema, o que nos permitiu garantir bastante segurança para as ações onde esse tipo de proteção era necessária.
+
+Então, criamos um arquivo chamado `auth.js` que faz todo esse processamento:
+
+```javascript
+const jwt = require('jsonwebtoken');
+
+module.exports = (req, res, next) => {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader)
+        return res.status(401).send({ error: 'No token provided'});
+
+    const parts = authHeader.split(' ');
+
+    if(!parts.length === 2)
+        return res.status(401).send({ error: 'Token error'});
+
+    const [ scheme, token ] = parts;
+
+    if(!/^Bearer$/i.test(scheme))
+        return res.status(401).send({ error: 'Token malformatted'});
+
+    jwt.verify(token, process.env.SECRET_MD5, (err, decoded) => {
+        if (err)
+            return res.status(401).send({error: 'Token invalid'});
+
+        req.userId = decoded.id;
+        return next();
+    })
+};
+```
+
+Como o token é enviado como header na mensagem, obtemos ele no header, realizamos uma sequência de comparações para garantir o formato e depois comparações para garantir que o token é válido (ou seja, que retorna um `_id` registrado no sistema) usando a nossa chave MD5 secreta.
+
+Tendo isso em mente, podemos seguir para as próximas rotas e ver como que essa funcionalidade é utilizada =D 
+
+### Pets
+Para as rotas de pets, seguimos mais ou menos o mesmo modelo de base que criamos para as rotas voltadas para ações de autenticação. A diferença aqui naturalmente é que incluímos o schema referente aos pets e também não precisamos de todos aqueles tratamentos para criptografia e token... quer dizer, vamos precisar do nobre token! Mas, em termos de base, temos o seguinte:
+
+```javascript
+const express = require('express');
+const authMiddleware = require('../middlewares/auth');
+const Pet = require('../models/pets.js');
+
+const router = express.Router();
+
+module.exports = app => app.use('/pet', router);
+```
+
+Bem parecido, não? Mas aqui, reservamos o `/pet` para podermos fazer nossas rotas com uma certa exclusividade. Então, vamos dar uma olhada nas rotas que construímos para os pets:
+
+#### Rota de consulta (GET `/pet/`)
+Essa rota aqui foi a mais tranquilinha depois de tanto sofrimento... basicamente, apenas consultar todos os pets registrados e retornar para o usuário.
+Não tem muito segredo aqui, então a nossa rota ficou descrita da seguinte forma:
+
+```javascript
+router.get('/', async (req, res) => {
+    try{
+        const pets = await Pet.find({});
+
+        return res.send({ pets });
+    }
+    catch (err){
+        return res.status(400).send({ error: 'Request failed' });
+    }
+});
+```
+
+#### Rota de registro (POST `/pet/register`)
+Bom, aqui a brincadeira é mais legal. Como citamos no começo, temos que fazer o uso de token para realizar algumas operações no sistema que precisem da autenticação provida por ele. Como discutimos no middleware, criamos o método `authMiddleware` que seria responsável por fazer todo o pré-processamento de token e garantir que o usuário está autenticado antes de realizar a operação desejada.
+
+Para isso, simplesmente passamos esse método como argumento na nossa função de registro que ele vai cuidar de tudo! Fica bem simples... mas, basicamente, o cadastro de pets é bem parecido com o cadastro de usuários que já mostramos anteriormente, então sem muitos segredos, a rota de registro ficou definida da seguinte maneira:
+
+```javascript
+router.post('/register', authMiddleware, async (req, res) => {
+    try{
+        const pet = await Pet.create(req.body);
+
+        return res.send({ pet });
+    }
+    catch (err) {
+        return res.status(400).send({ error: 'Pet registration failed' });
+    }
+});
+```
+
+### Eventos
+Bom... aqui também não vamos ter muitos segredos pois já spoilamos tudo nas sessões anteriores hehe
+
+Temos uma estrutura inicial basicamente igual a de pets, já que temos que tratar basicamente dos mesmos problemas de garantia de autenticação, logo o que vai mudar é só basicamente a importação de schema:
+
+```javascript
+const express = require('express');
+const authMiddleware = require('../middlewares/auth');
+const Event = require('../models/events.js');
+
+const router = express.Router();
+
+module.exports = app => app.use('/event', router);
+```
+
+Mais uma vez, aqui estamos pegando o `/event` para poder utilizar com exclusividade nesse controlador de rotas.
+
+#### Rota de consulta (GET `/event/`)
+Aqui, mais uma comemoração de rota bem tranquilinha como foi a de consulta dos pets. Também, sem muitos segredos, definimos essa rota da seguinte maneira:
+
+```javascript
+router.get('/', async (req, res) => {
+    try{
+        const events = await Event.find({});
+
+        return res.send({ events });
+    }
+    catch (err){
+        return res.status(400).send({ error: 'Request failed' });
+    }
+});
+```
+
+#### Rota de cadastro (POST `/event/register`)
+Já tendo spoilado todo o processo no registro dos pets, fica um pouco sem graça falar sobre o mesmo aqui... mas basicamente essa rota vai funcionar da mesma maneira: passamos `authMiddleware` como argumento (logo, ele fica responsável por fazer todo o tratamento de autenticação de token) e, depois, fazemos o cadastro propriamente dito do evento com as informações enviadas pelo usuário no corpo da requisição.
+
+Logo, essa nossa rota ficou descrita da seguinte maneira:
+
+```javascript
+router.post('/register', authMiddleware, async (req, res) => {
+    try{
+        const event = await Event.create(req.body);
+
+        return res.send({ event });
+    }
+    catch (err) {
+        return res.status(400).send({ error: 'Event registration failed' });
+    }
+});
+```
