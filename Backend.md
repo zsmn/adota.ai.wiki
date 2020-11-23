@@ -252,7 +252,7 @@ router.post('/register', async (req, res) => {
 
         user.password = undefined;
 
-        return res.send({ user });
+        return res.status(200).send({ user });
     }
     catch (err) {
         return res.status(400).send({ error: 'Registration failed' });
@@ -286,7 +286,7 @@ router.post('/authenticate', async (req, res) => {
             expiresIn: 86400
         });
 
-        res.send({ user, token });
+        res.status(200).send({ user, token });
     }
     catch (err){
         return res.status(400).send({ error: 'Login failed'});
@@ -316,7 +316,7 @@ router.post('/requestuser', async (req, res) => {
         })
 
         const user = await User.findOne({ _id: id });
-        res.send({ username: user.username });
+        res.status(200).send({ username: user.username });
     }
     catch (err){
         return res.status(400).send({ error: 'Could not find user' });
@@ -390,7 +390,7 @@ router.get('/', async (req, res) => {
     try{
         const pets = await Pet.find({});
 
-        return res.send({ pets });
+        return res.status(200).send({ pets });
     }
     catch (err){
         return res.status(400).send({ error: 'Request failed' });
@@ -408,7 +408,7 @@ router.post('/register', authMiddleware, async (req, res) => {
     try{
         const pet = await Pet.create(req.body);
 
-        return res.send({ pet });
+        return res.status(200).send({ pet });
     }
     catch (err) {
         return res.status(400).send({ error: 'Pet registration failed' });
@@ -441,7 +441,7 @@ router.get('/', async (req, res) => {
     try{
         const events = await Event.find({});
 
-        return res.send({ events });
+        return res.status(200).send({ events });
     }
     catch (err){
         return res.status(400).send({ error: 'Request failed' });
@@ -459,7 +459,7 @@ router.post('/register', authMiddleware, async (req, res) => {
     try{
         const event = await Event.create(req.body);
 
-        return res.send({ event });
+        return res.status(200).send({ event });
     }
     catch (err) {
         return res.status(400).send({ error: 'Event registration failed' });
