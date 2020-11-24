@@ -199,6 +199,14 @@ const PetSchema = new mongoose.Schema({
         contentType: Buffer,
         required: true
     },
+    userId: {
+        type: String,
+        required: true
+    },
+    deleted: {
+        type: Boolean,
+        default: false
+    },
     createdAt: {
         type: Date,
         default: Date.now
@@ -211,6 +219,8 @@ module.exports = Pet;
 ```
 
 Nele armazenamos as informações cruciais para o cadastro dos pets no nosso sistema: o nome do animal, sua localidade, sexo, porte, idade, informações, contato e algumas fotos (muito fofinhas, por sinal).
+
+Uma coisa que vale a pena observar aqui é que também registramos o id do usuário que cadastrou o pet. Isso vai permitir que nós possamos no futuro permitir que o dono do pet para adoção possa removê-lo. Com recomendações também optamos por manter um booleano que registra se o pet foi deletado ou não (soft delete), o que permite que mesmo deletado possamos manter ele no sistema para possíveis gráficos de adoção no futuro =D
 
 ## Rotas
 A _cerejinha_ do bolo são as rotas! Sem elas, não conseguiriamos estar aqui hoje... Basicamente, as rotas são (literalmente) rotas de consulta na sua aplicação backend. Usamos elas para poder receber as requisições do usuário, processar e devolver (ou não) uma resposta.
@@ -382,13 +392,13 @@ module.exports = app => app.use('/pet', router);
 Bem parecido, não? Mas aqui, reservamos o `/pet` para podermos fazer nossas rotas com uma certa exclusividade. Então, vamos dar uma olhada nas rotas que construímos para os pets:
 
 #### Rota de consulta (GET `/pet/`)
-Essa rota aqui foi a mais tranquilinha depois de tanto sofrimento... basicamente, apenas consultar todos os pets registrados e retornar para o usuário.
+Essa rota aqui foi a mais tranquilinha depois de tanto sofrimento... basicamente, apenas consultar todos os pets registrados que ainda não foram deletados e retornar para o usuário.
 Não tem muito segredo aqui, então a nossa rota ficou descrita da seguinte forma:
 
 ```javascript
 router.get('/', async (req, res) => {
     try{
-        const pets = await Pet.find({});
+        const pets = await Pet.find({ deleted: false });
 
         return res.status(200).send({ pets });
     }
@@ -401,10 +411,13 @@ router.get('/', async (req, res) => {
 #### Rota de registro (POST `/pet/register`)
 Bom, aqui a brincadeira é mais legal. Como citamos no começo, temos que fazer o uso de token para realizar algumas operações no sistema que precisem da autenticação provida por ele. Como discutimos no middleware, criamos o método `authMiddleware` que seria responsável por fazer todo o pré-processamento de token e garantir que o usuário está autenticado antes de realizar a operação desejada.
 
+Ah, outra coisa interessante é que o middleware nos permite saber o id do usuário que requisitou a ação, então podemos usar esse id para preencher o campo `userId` definido no schema do pet =)
+
 Para isso, simplesmente passamos esse método como argumento na nossa função de registro que ele vai cuidar de tudo! Fica bem simples... mas, basicamente, o cadastro de pets é bem parecido com o cadastro de usuários que já mostramos anteriormente, então sem muitos segredos, a rota de registro ficou definida da seguinte maneira:
 
 ```javascript
 router.post('/register', authMiddleware, async (req, res) => {
+    req.body.userId = req.userId
     try{
         const pet = await Pet.create(req.body);
 
@@ -412,6 +425,38 @@ router.post('/register', authMiddleware, async (req, res) => {
     }
     catch (err) {
         return res.status(400).send({ error: 'Pet registration failed' });
+    }
+});
+```
+
+#### Rota de delete (DELETE `/pet/delete/:petId`)
+Criamos essa rota especificamente para fazer a deleção de pets cadastrados em nosso sistema. Ela é um pouco mais complicada porque precisamos não só saber o identificador único do pet que desejamos deletar (já que esse é o único atributo que nos permite identificar unicamente o pet) como também precisamos dar um jeito de permitir autenticação e **garantir** que o único que pode deletar o animal é o usuário que o cadastrou.
+
+Como já resolvemos esse problema previamente no schema e também na rota de registro, podemos fazer um esquema semelhante para comparar se o `userId` registrado no pet é igual ao `userId` descriptografado: simplesmente comparar os dois.
+
+Uma vez essa comparação tendo sido válida, fazemos o update do pet para modificar a variável `deleted` para `true`, o que permite que possamos aplicar o soft delete e impossibilitar esse pet de aparecer nas consultas get (devido ao filtro que aplicamos).
+
+Com isso, nossa rota de delete ficou descrita da seguinte forma:
+
+```javascript
+router.delete('/delete/:petId', authMiddleware, async (req, res) => {
+    const _id = req.params.petId.toString()
+
+    try{
+        const pet = await Pet.findOne({_id: _id})
+
+        if(!pet) res.status(400).send({ error: 'Could not find an pet with that id '});
+
+        if(pet.userId == req.userId){
+            await Pet.updateOne({ _id: _id }, { $set: { deleted: true }})
+            res.status(200).send({ pet });
+        }
+        else{
+            res.status(401).send({ error: 'You dont have authorization for that' });
+        }
+    }
+    catch (err) {
+        res.status(400).send({ error: 'Request failed' });
     }
 });
 ```
