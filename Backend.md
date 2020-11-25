@@ -144,6 +144,14 @@ const EventSchema = new mongoose.Schema({
         contentType: Buffer,
         required: true
     },
+    userId: {
+        type: String,
+        required: true
+    },
+    deleted: {
+        type: Boolean,
+        default: false
+    },
     createdAt: {
         type: Date,
         default: Date.now
@@ -156,6 +164,8 @@ module.exports = Event;
 ```
 
 Nesse schema aqui não tem muita magia: ele é bem simples mesmo, com todas as informações que precisamos para definir um evento: Data do evento, informações gerais, informações extras, contato do dono e algumas fotos =D
+
+Também vale ressaltar os campos de `userId` e `deleted`, onde podemos ter controle do usuário que criou o evento para futura deleção e também temos a opção de soft delete.
 
 #### Animais
 Bom, já tendo spoilado a dor e sofrimento para pensar em como armazenar as imagens, definir o schema para os animais não teve nenhum trabalho. Basicamente, um puro e lindo ctrl+c ctrl+v no schema anterior alterando os nomes já bastou (não façam isso em casa, crianças).
@@ -245,7 +255,7 @@ module.exports = app => app.use('/auth', router);
 
 Com isso, conseguimos incluir as bibliotecas necessárias para o desenvolvimento, criar o `router` para a criação de rota e também reservamos o diretório `/auth` para essas rotas de autenticação.
 
-#### Rota de registro `POST /auth/register`
+#### Rota de registro (`POST /auth/register`)
 Então, para a rota de registro, temos que obter os campos necessários já definidos no schema (username, email e password). A seguir, fazemos uma checagem no banco de dados se o usuário já não foi cadastrado, retornando mensagens de `bad request` para o usuário em caso positivo.
 
 Em caso contrário, fazemos o registro no banco de dados, onde o nosso schema já fica responsável por fazer a criptografia como descrevemos anteriormente. Logo, a nossa rota ficou definida como o seguinte:
@@ -270,7 +280,7 @@ router.post('/register', async (req, res) => {
 });
 ```
 
-#### Rota de login `POST /auth/authenticate`
+#### Rota de login (`POST /auth/authenticate`)
 Para fazer o login, sofremos, choramos, lutamos, mas conseguimos. A maior dificuldade aqui estava em criptografar a senha para pesquisa e também em retornar um token para o usuário, mas nada que as nossas conhecidas `bcryptjs` e `jsonwebtoken` não nos ajudassem =D
 
 Nesse caso, recebemos o `username` e `password` do usuário, onde procuramos primeiro por um usuário `username` e, em seguida, pegamos a senha digitada, criptografamos e comparamos com a criptografada que está registrada no nosso banco de dados, tudo isso se fazendo uso do método `compare` da `bcryptjs`, que foi sem dúvidas uma mão na roda.
@@ -304,7 +314,7 @@ router.post('/authenticate', async (req, res) => {
 });
 ```
 
-#### Rota de requisição de nome de usuário `POST /auth/requestuser`
+#### Rota de requisição de nome de usuário (`POST /auth/requestuser`)
 Como fizemos um sistema de login, para mostrar que o usuário está logado no nosso site, optamos por fazer uma nova rota de autenticação, onde o usuário envia seu token registrado e o servidor tenta descobrir não só se esse token está válido, como também tenta descobrir a qual `_id` o token está associado. Uma vez tendo acesso ao `_id`, como ele é único, conseguimos descobrir o `username` do nosso usuário e, portanto, mostrar seu nome no header do site (indicando que ele está logado no sistema).
 
 Portanto, essa rota ficou definida como a seguir:
@@ -391,7 +401,7 @@ module.exports = app => app.use('/pet', router);
 
 Bem parecido, não? Mas aqui, reservamos o `/pet` para podermos fazer nossas rotas com uma certa exclusividade. Então, vamos dar uma olhada nas rotas que construímos para os pets:
 
-#### Rota de consulta (GET `/pet/`)
+#### Rota de consulta (`GET /pet/`)
 Essa rota aqui foi a mais tranquilinha depois de tanto sofrimento... basicamente, apenas consultar todos os pets registrados que ainda não foram deletados e retornar para o usuário.
 Não tem muito segredo aqui, então a nossa rota ficou descrita da seguinte forma:
 
@@ -408,7 +418,7 @@ router.get('/', async (req, res) => {
 });
 ```
 
-#### Rota de registro (POST `/pet/register`)
+#### Rota de registro (`POST /pet/register`)
 Bom, aqui a brincadeira é mais legal. Como citamos no começo, temos que fazer o uso de token para realizar algumas operações no sistema que precisem da autenticação provida por ele. Como discutimos no middleware, criamos o método `authMiddleware` que seria responsável por fazer todo o pré-processamento de token e garantir que o usuário está autenticado antes de realizar a operação desejada.
 
 Ah, outra coisa interessante é que o middleware nos permite saber o id do usuário que requisitou a ação, então podemos usar esse id para preencher o campo `userId` definido no schema do pet =)
@@ -429,7 +439,7 @@ router.post('/register', authMiddleware, async (req, res) => {
 });
 ```
 
-#### Rota de delete (POST `/pet/delete/:petId`)
+#### Rota de delete (`POST /pet/delete/:petId`)
 Criamos essa rota especificamente para fazer a deleção de pets cadastrados em nosso sistema. Ela é um pouco mais complicada porque precisamos não só saber o identificador único do pet que desejamos deletar (já que esse é o único atributo que nos permite identificar unicamente o pet) como também precisamos dar um jeito de permitir autenticação e **garantir** que o único que pode deletar o animal é o usuário que o cadastrou.
 
 Como já resolvemos esse problema previamente no schema e também na rota de registro, podemos fazer um esquema semelhante para comparar se o `userId` registrado no pet é igual ao `userId` descriptografado: simplesmente comparar os dois.
@@ -478,15 +488,15 @@ module.exports = app => app.use('/event', router);
 
 Mais uma vez, aqui estamos pegando o `/event` para poder utilizar com exclusividade nesse controlador de rotas.
 
-#### Rota de consulta (GET `/event/`)
+#### Rota de consulta (`GET /event/`)
 Aqui, mais uma comemoração de rota bem tranquilinha como foi a de consulta dos pets. Também, sem muitos segredos, definimos essa rota da seguinte maneira:
 
 ```javascript
 router.get('/', async (req, res) => {
     try{
-        const events = await Event.find({});
+        const pets = await Pet.find({ deleted: false });
 
-        return res.status(200).send({ events });
+        return res.status(200).send({ pets });
     }
     catch (err){
         return res.status(400).send({ error: 'Request failed' });
@@ -494,20 +504,52 @@ router.get('/', async (req, res) => {
 });
 ```
 
-#### Rota de cadastro (POST `/event/register`)
+#### Rota de cadastro (`POST /event/register`)
 Já tendo spoilado todo o processo no registro dos pets, fica um pouco sem graça falar sobre o mesmo aqui... mas basicamente essa rota vai funcionar da mesma maneira: passamos `authMiddleware` como argumento (logo, ele fica responsável por fazer todo o tratamento de autenticação de token) e, depois, fazemos o cadastro propriamente dito do evento com as informações enviadas pelo usuário no corpo da requisição.
+
+Aqui também temos o mesmo esquema de requisitar o id de usuário antes de poder fazer o registro, dessa forma futuramente podemos usar esse dado na operação de delete.
 
 Logo, essa nossa rota ficou descrita da seguinte maneira:
 
 ```javascript
 router.post('/register', authMiddleware, async (req, res) => {
+    req.body.userId = req.userId
+    
     try{
-        const event = await Event.create(req.body);
+        const pet = await Pet.create(req.body);
 
-        return res.status(200).send({ event });
+        return res.status(200).send({ pet });
     }
     catch (err) {
-        return res.status(400).send({ error: 'Event registration failed' });
+        return res.status(400).send({ error: 'Pet registration failed' });
+    }
+});
+```
+
+#### Rota de cadastro (`POST /event/delete/:eventId`)
+Como já bem descrito quando falamos dessa mesma rota nos pets, ela foi criada com o objetivo de deletar eventos já cadastrado no nosso sistema. Poupando uma redefinição, é basicamente no mesmo sentido: obter o id do usuário, comparar com o id associado ao evento registrado: se forem iguais, permite a deleção (com soft delete); caso contrário apenas damos acesso não autorizado.
+
+Com isso, nossa rota de delete para eventos ficou descrita da seguinte forma:
+
+```javascript
+router.post('/delete/:eventId', authMiddleware, async (req, res) => {
+    const _id = req.params.eventId.toString()
+    
+    try{
+        const event = await Event.findOne({_id: _id})
+
+        if(!event) res.status(400).send({ error: 'Could not find an event with that id '});
+
+        if(event.userId == req.userId){
+            await Event.updateOne({ _id: _id }, { $set: { deleted: true }})
+            res.status(200).send({ event });
+        }
+        else{
+            res.status(401).send({ error: 'You dont have authorization for that' });
+        }
+    }
+    catch (err) {
+        res.status(400).send({ error: 'Request failed' });
     }
 });
 ```
