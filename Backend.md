@@ -429,7 +429,7 @@ router.post('/register', authMiddleware, async (req, res) => {
 });
 ```
 
-#### Rota de delete (DELETE `/pet/delete/:petId`)
+#### Rota de delete (POST `/pet/delete/:petId`)
 Criamos essa rota especificamente para fazer a deleção de pets cadastrados em nosso sistema. Ela é um pouco mais complicada porque precisamos não só saber o identificador único do pet que desejamos deletar (já que esse é o único atributo que nos permite identificar unicamente o pet) como também precisamos dar um jeito de permitir autenticação e **garantir** que o único que pode deletar o animal é o usuário que o cadastrou.
 
 Como já resolvemos esse problema previamente no schema e também na rota de registro, podemos fazer um esquema semelhante para comparar se o `userId` registrado no pet é igual ao `userId` descriptografado: simplesmente comparar os dois.
