@@ -17,24 +17,24 @@ app.use(bodyParser.urlencoded({ extended: false }));
 app.listen(process.env.PORT || 3000);
 ```
 
-Uma vez feito isso, realizamos alguns testes definindo rotas no próprio `index.js` e obtivemos alguns problemas com `CORS` (Cross Origin References). Então, vendo algumas dicas em fóruns de tecnologia como o [StackOverflow](stackoverflow.com) descobrimos que era apenas acrescentar alguns cabeçalhos nas respostas que o servidor iria encaminhar ao cliente que tudo estaria resolvido, então ficamos, ao fim da aplicação inicial, com o seguinte:
+Uma vez feito isso, realizamos alguns testes definindo rotas no próprio `index.js` e obtivemos alguns problemas com `CORS` (Cross Origin References). Então, vendo algumas dicas em fóruns de tecnologia como o [StackOverflow](stackoverflow.com) descobrimos que era apenas acrescentar o pacote `cors` e permitir que o nosso app o usasse. Um segundo problema também foi com o tamanho dos cabeçalhos enviados, então limitamos a 3mb para evitar algum erro de imagens gigantescas sendo carregadas.
+
+Então ficamos, ao fim da aplicação inicial, com o seguinte:
 
 ```javascript
 const express = require('express');
 const bodyParser = require('body-parser');
-
+const cors = require('cors');
 const app = express();
 
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: false }));
+app.use(bodyParser.json({limit: '3mb'}));
+app.use(bodyParser.urlencoded({limit: '3mb', extended: true}));
+app.use(cors());
 
-app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.setHeader("Access-Control-Allow-Methods", "POST, GET");
-    res.setHeader("Access-Control-Max-Age", "3600");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
-    next();
-});
+
+require('./controllers/authController')(app);
+require('./controllers/petController')(app);
+require('./controllers/eventController')(app);
 
 app.listen(process.env.PORT || 3000);
 ```
