@@ -2,6 +2,8 @@
 Para a construção do backend, decidimos fazer o uso de Node+Express, se inspirando no [Tic-Tac-Toe](https://github.com/zsmn/Tic-Tac-Toe) que já havíamos desenvolvido para uma das entregas da disciplina.
 Portanto, seguindo os [tutoriais](https://www.youtube.com/watch?v=BN_8bCfVp88) fornecidos, conseguimos estruturar o nosso backend, definindo as rotas para a aplicação, consultas no banco de dados, sistema de autenticação (usando uma espécie de middleware discutido nos tutoriais) e também um sistema para criptografar as senhas dos usuários registrados. 
 
+A documentação da nossa API também pode ser encontrada no [Swagger](https://app.swaggerhub.com/apis/zsmn/Adota.ai/1.0.0-oas3).
+
 ## Estrutura inicial
 Inicialmente, definimos um arquivo `index.js` que conterá a inicialização do Express e também iniciará o listen na porta onde nossa aplicação será hospedada. Também instanciamos o módulo `body-parser` para que pudéssemos fazer o parse propriamente dito das mensagens de requisição do usuário.
 
