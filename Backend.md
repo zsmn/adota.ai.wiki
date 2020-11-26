@@ -280,6 +280,26 @@ router.post('/register', async (req, res) => {
 });
 ```
 
+#### Rota de delete (`POST /auth/delete`)
+Para essa rota em especifico, o foco é basicamente permitir que um usuário cadastrado e autenticado no sistema possa deletar sua conta ;(
+Apesar de achar que **nenhum** usuário cometerá tamanho ultraje (_O_O) essa rota foi criada basicamente com este objetivo. Basicamente, recebemos a ação POST na rota `/auth/delete` e através de uma autenticação (que falaremos depois) conseguimos consultar o id do usuário que fez a requisição e realizar a operação de delete.
+
+```javascript
+router.post('/delete', authMiddleware, async (req, res) => {
+    try{
+        const user = await User.findOne({_id: req.userId})
+
+        if(!user) res.status(400).send({ error: 'Could not find an user with that id' });
+
+        await User.deleteOne({ _id: req.userId })
+        res.status(200).send({ user });
+    }
+    catch (err) {
+        res.status(400).send({ error: 'Request failed' });
+    }
+});
+```
+
 #### Rota de login (`POST /auth/authenticate`)
 Para fazer o login, sofremos, choramos, lutamos, mas conseguimos. A maior dificuldade aqui estava em criptografar a senha para pesquisa e também em retornar um token para o usuário, mas nada que as nossas conhecidas `bcryptjs` e `jsonwebtoken` não nos ajudassem =D
 
